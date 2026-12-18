@@ -1,13 +1,33 @@
 import { Platform } from "react-native";
-import { useCodeScanner } from "react-native-vision-camera";
-import { useRef, useState } from "react";
+import { type Code, useCodeScanner } from "react-native-vision-camera";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { BarcodeType } from "@/lib/barcode-types";
+import { createCodeSelector } from "@/lib/code-selector";
 
 export type Bounds = {
   origin: { x: number; y: number };
   size: { width: number; height: number };
 };
 
-export function useBarcodeScanner(onScan: (args: { data: string }) => void) {
+type Options = {
+  codeTypes: BarcodeType[];
+  isActive: boolean;
+};
+
+// UPC-A barcodes are padded to 13 digits with a leading 0 by AVFoundation (iOS).
+// Strip it to get the canonical 12-digit UPC-A value.
+function canonicalValue({ type, value = "" }: Code) {
+  return (type === "upc-a" || type === "ean-13") &&
+    value.length === 13 &&
+    value.startsWith("0")
+    ? value.slice(1)
+    : value;
+}
+
+export function useBarcodeScanner(
+  onScan: (args: { data: string; isQr: boolean }) => void,
+  { codeTypes, isActive }: Options,
+) {
   const cameraCardSizeRef = useRef({ width: 0, height: 0 });
   const [barcodeBounds, setBarcodeBounds] = useState<Bounds | null>(null);
   const boundsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -16,6 +36,26 @@ export function useBarcodeScanner(onScan: (args: { data: string }) => void) {
   // Always call the latest onScan without re-creating the scanner.
   const onScanRef = useRef(onScan);
   onScanRef.current = onScan;
+
+  const waitForBarcode = codeTypes.includes("qr") && codeTypes.length > 1;
+  const codeSelector = useMemo(
+    () =>
+      createCodeSelector<Code>({
+        waitForBarcode,
+        onSelect: (code) =>
+          onScanRef.current({
+            data: canonicalValue(code),
+            isQr: code.type === "qr",
+          }),
+      }),
+    [waitForBarcode],
+  );
+
+  // a QR code still waiting must not be looked up after scanning stops or the firm changes
+  useEffect(
+    () => () => codeSelector.cancel(),
+    [codeSelector, codeTypes, isActive],
+  );
 
   const isBarcodeInFrame = (bounds: Bounds) => {
     const { width, height } = cameraCardSizeRef.current;
@@ -35,11 +75,14 @@ export function useBarcodeScanner(onScan: (args: { data: string }) => void) {
   };
 
   const codeScanner = useCodeScanner({
-    codeTypes: ["ean-13", "ean-8", "upc-a", "upc-e", "code-128"],
+    codeTypes,
     onCodeScanned: (codes, frame) => {
-      if (codes.length === 0) return;
-      const code = codes[0];
-      if (!code.value) return;
+      codeSelector.handle(codes);
+
+      // highlight the code that will be used
+      const readable = codes.filter((c) => c.value);
+      const code = readable.find((c) => c.type !== "qr") ?? readable[0];
+      if (!code) return;
 
       if (code.frame) {
         const { width: vw, height: vh } = cameraCardSizeRef.current;
@@ -111,17 +154,6 @@ export function useBarcodeScanner(onScan: (args: { data: string }) => void) {
           }
         }
       }
-
-      // UPC-A barcodes are padded to 13 digits with a leading 0 by AVFoundation (iOS).
-      // Strip it to get the canonical 12-digit UPC-A value.
-      const value =
-        (code.type === "upc-a" || code.type === "ean-13") &&
-        code.value.length === 13 &&
-        code.value.startsWith("0")
-          ? code.value.slice(1)
-          : code.value;
-
-      onScanRef.current({ data: value });
     },
   });
 

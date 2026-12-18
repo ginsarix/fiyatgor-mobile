@@ -20,6 +20,34 @@ type Identifier =
   | { serverCode: string; firmCode?: never }
   | { serverCode?: never; firmCode: string };
 
+export type FirmSettingsResponse = {
+  barcodeTypes?: unknown;
+};
+
+function identifierPath({ serverCode, firmCode }: Identifier) {
+  return serverCode
+    ? `servers/${encodeURIComponent(serverCode)}`
+    : `firms/${encodeURIComponent(firmCode!)}`;
+}
+
+/** @returns `undefined` if the settings couldn't be fetched */
+export async function getFirmSettings(
+  identifier: Identifier,
+  signal?: AbortSignal,
+): Promise<FirmSettingsResponse | undefined> {
+  try {
+    const res = await fetch(
+      `${API_URL}/${identifierPath(identifier)}/settings`,
+      { signal },
+    );
+    if (!res.ok) return undefined;
+
+    return (await res.json()) as FirmSettingsResponse;
+  } catch {
+    return undefined;
+  }
+}
+
 type getProductByBarcodeProps = Identifier & { barcode: string };
 
 export async function getProductByBarcode({
@@ -32,12 +60,12 @@ export async function getProductByBarcode({
   }
 
   try {
-    const identifierResource = serverCode
-      ? `servers/${serverCode}`
-      : `firms/${firmCode!}`;
+    const identifierResource = identifierPath(
+      serverCode ? { serverCode } : { firmCode: firmCode! },
+    );
 
     const res = await fetch(
-      `${API_URL}/${identifierResource}/products/${barcode}`,
+      `${API_URL}/${identifierResource}/products/${encodeURIComponent(barcode)}`,
     );
 
     const text = await res.text(); // önce text al
