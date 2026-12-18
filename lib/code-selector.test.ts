@@ -88,3 +88,13 @@ test("codes without a value are skipped", () => {
   tick(300);
   assert.deepEqual(picked, ["Q"]);
 });
+
+test("a QR code that stays in view after a barcode was read is never used", () => {
+  const selector = setup();
+  selector.handle([ean]);
+  for (let i = 0; i < 50; i++) {
+    tick(100);
+    selector.handle([qr]);
+  }
+  assert.deepEqual(picked, ["E"]);
+});

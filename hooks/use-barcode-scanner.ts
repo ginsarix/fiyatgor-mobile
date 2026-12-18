@@ -25,7 +25,7 @@ function canonicalValue({ type, value = "" }: Code) {
 }
 
 export function useBarcodeScanner(
-  onScan: (args: { data: string }) => void,
+  onScan: (args: { data: string; isQr: boolean }) => void,
   { codeTypes, isActive }: Options,
 ) {
   const cameraCardSizeRef = useRef({ width: 0, height: 0 });
@@ -42,7 +42,11 @@ export function useBarcodeScanner(
     () =>
       createCodeSelector<Code>({
         waitForBarcode,
-        onSelect: (code) => onScanRef.current({ data: canonicalValue(code) }),
+        onSelect: (code) =>
+          onScanRef.current({
+            data: canonicalValue(code),
+            isQr: code.type === "qr",
+          }),
       }),
     [waitForBarcode],
   );

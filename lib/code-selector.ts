@@ -1,7 +1,7 @@
 // how long a QR code waits for a regular barcode to show up before it's used
 export const QR_WAIT_MS = 300;
-// how long QR codes are ignored after a regular barcode was last seen, so moving the phone away
-// over the packaging's QR code doesn't replace the product that was just found
+// after a regular barcode was read, QR codes are ignored until none has been in view for this long,
+// so the packaging's QR code doesn't replace the product that was just found
 export const QR_HOLD_AFTER_BARCODE_MS = 1500;
 
 type ScannedCode = { type: string; value?: string };
@@ -21,7 +21,7 @@ export function createCodeSelector<T extends ScannedCode>({
   onSelect,
 }: Options<T>) {
   let waitingQr: ReturnType<typeof setTimeout> | null = null;
-  let lastBarcodeAt = -Infinity;
+  let holdUntil = -Infinity;
 
   const cancel = () => {
     if (waitingQr) clearTimeout(waitingQr);
@@ -34,7 +34,7 @@ export function createCodeSelector<T extends ScannedCode>({
 
     if (barcode) {
       cancel();
-      lastBarcodeAt = Date.now();
+      holdUntil = Date.now() + QR_HOLD_AFTER_BARCODE_MS;
       onSelect(barcode);
       return;
     }
@@ -48,7 +48,10 @@ export function createCodeSelector<T extends ScannedCode>({
     }
 
     if (waitingQr) return;
-    if (Date.now() - lastBarcodeAt < QR_HOLD_AFTER_BARCODE_MS) return;
+    if (Date.now() < holdUntil) {
+      holdUntil = Date.now() + QR_HOLD_AFTER_BARCODE_MS;
+      return;
+    }
 
     waitingQr = setTimeout(() => {
       waitingQr = null;

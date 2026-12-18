@@ -1,6 +1,7 @@
+import { createScanGate } from "@/lib/scan-gate";
 import { getProductByBarcode } from "@/services/api";
 import { ScanEntry } from "@/types/scan-history";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 type Params = {
   serverCode: string;
@@ -47,9 +48,7 @@ export function useProductLookup({
   const [scanHistory, setScanHistory] = useState<ScanEntry[]>([]);
 
   const nextIdRef = useRef(0);
-  const inFlightRef = useRef(false);
-  const lastCodeRef = useRef("");
-  const lastAtRef = useRef(0);
+  const scanGate = useMemo(() => createScanGate(COOLDOWN_MS), []);
 
   // Keep refs in sync so the scanner callback never sees stale values.
   const connectionModeRef = useRef(connectionMode);
@@ -63,16 +62,18 @@ export function useProductLookup({
     setScanHistory((prev) => [{ ...scan, id: nextIdRef.current++ }, ...prev]);
   };
 
-  const onScan = async ({ data }: { data: string }) => {
+  const onScan = async ({
+    data,
+    isQr = false,
+  }: {
+    data: string;
+    isQr?: boolean;
+  }) => {
     const code = getCodeFromScan(data);
-    const now = Date.now();
 
-    if (code === lastCodeRef.current && now - lastAtRef.current < COOLDOWN_MS) return;
-    if (inFlightRef.current) return;
+    const scan = scanGate.start(code, { isQr });
+    if (!scan) return;
 
-    inFlightRef.current = true;
-    lastCodeRef.current = code;
-    lastAtRef.current = now;
     setBarcode(code);
 
     try {
@@ -83,9 +84,13 @@ export function useProductLookup({
           : { serverCode: serverCodeRef.current };
 
       const response = await getProductByBarcode({ ...activeCode, barcode: code });
+      // a regular barcode took over from this QR code in the meantime
+      if (!scanGate.isCurrent(scan)) return;
 
       if (!response?.product) {
         await initiateErrorUX();
+        if (!scanGate.isCurrent(scan)) return;
+
         setProductName(null);
         setPrice(null);
         setCurrency(null);
@@ -114,6 +119,8 @@ export function useProductLookup({
       });
       await initiateSuccessUX();
     } catch {
+      if (!scanGate.isCurrent(scan)) return;
+
       setDiscountedPrice(null);
       setDiscountActive(false);
       setDiscountEndsAt(null);
@@ -121,8 +128,8 @@ export function useProductLookup({
       appendHistory({ barcode: code, productName: null, price: null, currency: null });
       await initiateErrorUX();
     } finally {
-      setTimeout(() => { inFlightRef.current = false; }, COOLDOWN_MS);
-      setProductLoading(false);
+      scanGate.finish(scan);
+      if (scanGate.isCurrent(scan)) setProductLoading(false);
     }
   };
 
