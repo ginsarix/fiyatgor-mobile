@@ -18,6 +18,7 @@ import { formatDiscountEndsAt, formatPrice } from "@/lib/format";
 import { useSounds } from "@/hooks/use-sounds";
 import { useProductLookup } from "@/hooks/use-product-lookup";
 import { useBarcodeScanner } from "@/hooks/use-barcode-scanner";
+import { useBarcodeTypes } from "@/hooks/use-barcode-types";
 import { ScannerCamera } from "@/components/scanner-camera";
 import { FirmConnectionModal } from "@/components/firm-connection-modal";
 import { CatalogModal } from "@/components/catalog-modal";
@@ -75,7 +76,11 @@ export default function HomeScreen() {
     initiateErrorUX,
   });
 
-  const { codeScanner, barcodeBounds, onCameraLayout } = useBarcodeScanner(onScan);
+  const barcodeTypes = useBarcodeTypes({ serverCode, firmCode, connectionMode });
+  const { codeScanner, barcodeBounds, onCameraLayout } = useBarcodeScanner(
+    onScan,
+    { codeTypes: barcodeTypes, isActive: isScanning },
+  );
 
   useEffect(() => {
     setDiscountDetailExpanded(false);
